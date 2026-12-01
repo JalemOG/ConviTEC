@@ -1,0 +1,51 @@
+using System;
+using DataStructures;
+
+namespace Core
+{
+    public class InventarioLocal
+    {
+        private readonly ArbolAvl<string, ItemInventarioSede> _arbolInventario;
+
+        public string CodigoSede { get; }
+
+        public InventarioLocal(string codigoSede)
+        {
+            if (string.IsNullOrWhiteSpace(codigoSede))
+                throw new ArgumentException("El código de la sede es obligatorio.", nameof(codigoSede));
+
+            CodigoSede = codigoSede.Trim();
+            _arbolInventario = new ArbolAvl<string, ItemInventarioSede>();
+        }
+
+        public void EstablecerItem(ItemInventarioSede item)
+        {
+            if (item == null)
+                throw new ArgumentNullException(nameof(item));
+
+            string codigoNormalizado = item.Producto.Codigo.Trim();
+            _arbolInventario.Insertar(codigoNormalizado, item);
+        }
+
+        public ResumenInventarioLocal[] ObtenerListadoInventario()
+        {
+            ItemInventarioSede[] itemsOrdenados = _arbolInventario.ObtenerEnOrden();
+            var listado = new ResumenInventarioLocal[itemsOrdenados.Length];
+
+            for (int i = 0; i < itemsOrdenados.Length; i++)
+            {
+                ItemInventarioSede item = itemsOrdenados[i];
+                listado[i] = new ResumenInventarioLocal(
+                    codigoProducto: item.Producto.Codigo,
+                    nombreProducto: item.Producto.Nombre,
+                    categoria: item.Producto.Categoria,
+                    precio: item.Producto.Precio,
+                    unidadesDisponibles: item.CantidadDisponible,
+                    unidadesReservadas: item.CantidadReservada
+                );
+            }
+
+            return listado;
+        }
+    }
+}

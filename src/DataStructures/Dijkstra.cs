@@ -19,7 +19,7 @@ namespace DataStructures
             if (indiceOrigen == -1)
                 throw new ArgumentException($"El vértice de origen '{nombreOrigen}' no existe en el grafo.", nameof(nombreOrigen));
 
-            return CalcularDesdeIndice(
+            return CalcularDesdeIndices(
                 grafo.ObtenerMatriz(),
                 grafo.TotalVertices,
                 indiceOrigen,
@@ -27,7 +27,7 @@ namespace DataStructures
                 indicesDestinosPendientes);
         }
 
-        public ResultadoDijkstra CalcularDesdeIndice(
+        public ResultadoDijkstra CalcularDesdeIndices(
             int[,] matrizAdyacencia,
             int cantidadVertices,
             int indiceOrigen,
@@ -39,6 +39,11 @@ namespace DataStructures
 
             if (cantidadVertices <= 0)
                 throw new ArgumentOutOfRangeException(nameof(cantidadVertices), "El grafo debe tener al menos un vértice.");
+
+            int filas = matrizAdyacencia.GetLength(0);
+            int columnas = matrizAdyacencia.GetLength(1);
+            if (filas < cantidadVertices || columnas < cantidadVertices)
+                throw new ArgumentException("Las dimensiones de la matriz de adyacencia son menores que la cantidad de vértices.", nameof(matrizAdyacencia));
 
             if (indiceOrigen < 0 || indiceOrigen >= cantidadVertices)
                 throw new ArgumentOutOfRangeException(nameof(indiceOrigen), "El índice de origen está fuera de rango.");
@@ -57,7 +62,7 @@ namespace DataStructures
 
             for (int iteracion = 0; iteracion < cantidadVertices; iteracion++)
             {
-                if (TodosDestinosResueltos(indicesDestinosPendientes, visitados, distancias, valorInfinito))
+                if (TodosDestinosResueltos(indicesDestinosPendientes, visitados))
                     break;
 
                 int actual = ObtenerNodoMinimoNoVisitado(
@@ -159,9 +164,7 @@ namespace DataStructures
 
         private static bool TodosDestinosResueltos(
             int[]? indicesDestinosPendientes,
-            bool[] visitados,
-            int[] distancias,
-            int valorInfinito)
+            bool[] visitados)
         {
             if (indicesDestinosPendientes == null || indicesDestinosPendientes.Length == 0)
                 return false;
@@ -172,7 +175,7 @@ namespace DataStructures
                 if (destino < 0 || destino >= visitados.Length)
                     continue;
 
-                if (!visitados[destino] && distancias[destino] < valorInfinito)
+                if (!visitados[destino])
                     return false;
             }
 

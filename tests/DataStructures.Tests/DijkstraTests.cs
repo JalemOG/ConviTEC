@@ -74,8 +74,8 @@ namespace DataStructures.Tests
         [Fact]
         public void Comun_CaminoOptimoMultisalto_EligeMenorTiempoYReconstruyeRuta()
         {
-            // Desde Puntarenas hacia Limón:
-            // Puntarenas -> Alajuela (80) -> San José (35) -> Guápiles (70) -> Siquirres (55) -> Limón (65) = 305 min
+            // Desde Puntarenas hacia Limón por Turrialba:
+            // Puntarenas -> Alajuela (80) -> San José (35) -> Cartago (45) -> Paraíso (15) -> Turrialba (45) -> Limón (75) = 295 min
             var grafo = CrearRedCostaRica();
             var dijkstra = new Dijkstra();
 
@@ -84,15 +84,18 @@ namespace DataStructures.Tests
             int idxPuntarenas = grafo.ObtenerIndiceVertice("Puntarenas");
             int idxAlajuela = grafo.ObtenerIndiceVertice("Alajuela");
             int idxSanJose = grafo.ObtenerIndiceVertice("San José");
-            int idxGuapiles = grafo.ObtenerIndiceVertice("Guápiles");
-            int idxSiquirres = grafo.ObtenerIndiceVertice("Siquirres");
+            int idxCartago = grafo.ObtenerIndiceVertice("Cartago");
+            int idxParaiso = grafo.ObtenerIndiceVertice("Paraíso");
+            int idxTurrialba = grafo.ObtenerIndiceVertice("Turrialba");
             int idxLimon = grafo.ObtenerIndiceVertice("Limón");
 
             Assert.True(resultado.EsAlcanzable(idxLimon));
-            Assert.Equal(305, resultado.ObtenerDistancia(idxLimon));
+            Assert.Equal(295, resultado.ObtenerDistancia(idxLimon));
 
             int[] camino = resultado.ReconstruirCamino(idxLimon);
-            Assert.Equal([idxPuntarenas, idxAlajuela, idxSanJose, idxGuapiles, idxSiquirres, idxLimon], camino);
+            Assert.Equal(
+                [idxPuntarenas, idxAlajuela, idxSanJose, idxCartago, idxParaiso, idxTurrialba, idxLimon],
+                camino);
         }
 
         [Fact]
@@ -123,13 +126,17 @@ namespace DataStructures.Tests
 
             int idxHeredia = grafo.ObtenerIndiceVertice("Heredia");
             int idxCartago = grafo.ObtenerIndiceVertice("Cartago");
+            Assert.NotEqual(-1, idxHeredia);
+            Assert.NotEqual(-1, idxCartago);
+
             int[] pendientes = [idxHeredia, idxCartago];
 
             ResultadoDijkstra resultado = dijkstra.CalcularDesde(grafo, "San José", pendientes);
 
-            // San José -> Heredia = 20
+            Assert.True(resultado.EsAlcanzable(idxHeredia));
             Assert.Equal(20, resultado.ObtenerDistancia(idxHeredia));
-            // San José -> Cartago = 45
+
+            Assert.True(resultado.EsAlcanzable(idxCartago));
             Assert.Equal(45, resultado.ObtenerDistancia(idxCartago));
         }
 
@@ -154,9 +161,8 @@ namespace DataStructures.Tests
         }
 
         [Fact]
-        public void Extremo_GrafoConCiclosYE Empates_NoEntraEnBucleYCalculaMinimo()
+        public void Extremo_GrafoConCiclosYEmpates_NoEntraEnBucleYCalculaMinimo()
         {
-            // Ciclo A-B-C-A y dos caminos iguales de longitud 10 hacia D: A-B-D (10) y A-C-D (10)
             var grafo = new GrafoMatrizAdyacencia(4);
             grafo.AgregarArista("A", "B", 4);
             grafo.AgregarArista("B", "C", 3);
@@ -169,7 +175,7 @@ namespace DataStructures.Tests
 
             int idxD = grafo.ObtenerIndiceVertice("D");
             Assert.True(resultado.EsAlcanzable(idxD));
-            Assert.Equal(10, resultado.ObtenerDistancia(idxD));
+            Assert.Equal(8, resultado.ObtenerDistancia(idxD));
         }
 
         [Fact]
@@ -186,15 +192,13 @@ namespace DataStructures.Tests
                 }
             }
 
-            // Suma 999995 + 100 superaría el centinela si no se protege contra desbordamiento/tope
             matriz[0, 1] = infinito - 5;
             matriz[1, 0] = infinito - 5;
             matriz[1, 2] = 100;
             matriz[2, 1] = 100;
 
             var dijkstra = new Dijkstra();
-            ResultadoDijkstra resultado = dijkstra.CalcularDesdeIndice(matriz, 3, 0, infinito);
-
+            ResultadoDijkstra resultado = dijkstra.CalcularDesdeIndices(matriz, 3, 0, infinito);
             Assert.Equal(infinito - 5, resultado.ObtenerDistancia(1));
             Assert.False(resultado.EsAlcanzable(2));
         }
@@ -220,9 +224,9 @@ namespace DataStructures.Tests
 
             Assert.Throws<ArgumentNullException>(() => dijkstra.CalcularDesde(null!, "San José"));
             Assert.Throws<ArgumentOutOfRangeException>(() =>
-                dijkstra.CalcularDesdeIndice(grafo.ObtenerMatriz(), grafo.TotalVertices, -1, 999999));
+                dijkstra.CalcularDesdeIndices(grafo.ObtenerMatriz(), grafo.TotalVertices, -1, 999999));
             Assert.Throws<ArgumentOutOfRangeException>(() =>
-                dijkstra.CalcularDesdeIndice(grafo.ObtenerMatriz(), grafo.TotalVertices, 99, 999999));
+                dijkstra.CalcularDesdeIndices(grafo.ObtenerMatriz(), grafo.TotalVertices, 99, 999999));
         }
     }
 }

@@ -59,5 +59,41 @@ namespace Core
             string codigoNormalizado = codigoProducto.Trim().ToUpperInvariant();
             return _arbolInventario.Buscar(codigoNormalizado, out item);
         }
+
+        public ResultadoIncorporacionInventario IncorporarUnidades(string codigoProducto, int cantidad)
+        {
+            string codigoNormalizado = codigoProducto?.Trim().ToUpperInvariant() ?? string.Empty;
+
+            if (string.IsNullOrWhiteSpace(codigoNormalizado))
+            {
+                return ResultadoIncorporacionInventario.Fallido(
+                    codigoProducto: codigoNormalizado,
+                    unidadesIncorporadas: cantidad,
+                    mensaje: "El código del producto es obligatorio.");
+            }
+
+            if (cantidad <= 0)
+            {
+                return ResultadoIncorporacionInventario.Fallido(
+                    codigoProducto: codigoNormalizado,
+                    unidadesIncorporadas: cantidad,
+                    mensaje: "La cantidad a incorporar debe ser mayor que cero.");
+            }
+
+            if (!TryObtenerItem(codigoNormalizado, out ItemInventarioSede? item) || item == null)
+            {
+                return ResultadoIncorporacionInventario.Fallido(
+                    codigoProducto: codigoNormalizado,
+                    unidadesIncorporadas: cantidad,
+                    mensaje: $"El producto con código '{codigoNormalizado}' no existe en el inventario local.");
+            }
+
+            item.AgregarStock(cantidad);
+
+            return ResultadoIncorporacionInventario.Correcto(
+                codigoProducto: item.Producto.Codigo,
+                unidadesIncorporadas: cantidad,
+                cantidadDisponibleActual: item.CantidadDisponible);
+        }
     }
 }

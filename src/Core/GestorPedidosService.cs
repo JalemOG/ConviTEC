@@ -285,6 +285,43 @@ namespace Core
 
             estadoRecorrido.ActualizarUbicacion(pedidoEntregado.DestinoEntrega);
         }
+        public EstadoRecorridoEntrega EjecutarRecorridoPendientes(
+            GrafoMatrizAdyacencia grafo,
+            Dijkstra dijkstra)
+        {
+            if (grafo == null)
+                throw new ArgumentNullException(nameof(grafo));
+
+            if (dijkstra == null)
+                throw new ArgumentNullException(nameof(dijkstra));
+
+            var estado = new EstadoRecorridoEntrega(_codigoSede);
+
+            while (!PedidosPendientes.EstaVacia)
+            {
+                // RF-21: Ejecutar nuevamente Dijkstra desde la ubicación actual del camión
+                ResultadoDijkstra resultadoDijkstra = dijkstra.CalcularDesde(grafo, estado.UbicacionActual);
+
+                // RF-19: Seleccionar el pedido pendiente alcanzable con menor tiempo de traslado
+                ResultadoSeleccionPedido seleccion = SeleccionarPedidoMasCercano(grafo, resultadoDijkstra);
+
+                if (!seleccion.TienePedidoSeleccionado || seleccion.Pedido == null)
+                    break;
+
+                Pedido pedidoEntregado = seleccion.Pedido;
+
+                PedidosPendientes.RemoverDonde(
+                    p => string.Equals(p.Id, pedidoEntregado.Id, StringComparison.OrdinalIgnoreCase),
+                    out _);
+
+                pedidoEntregado.CambiarEstado(EstadoPedido.Entregado);
+
+                // RF-20 y RF-22: Actualizar ubicación al destino visitado y acumular tiempo del tramo
+                estado.RegistrarEntrega(pedidoEntregado.DestinoEntrega, seleccion.TiempoTrasladoMinutos);
+            }
+
+            return estado;
+        }
     
     }
 }

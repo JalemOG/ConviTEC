@@ -27,10 +27,15 @@ namespace Core
             _cantidadDestinosVisitados = 0;
         }
 
-        /// <summary>
-        /// RF-20 y RF-22: Actualiza la ubicación actual del camión al punto de entrega
-        /// recién visitado y acumula el tiempo de traslado del tramo.
-        /// </summary>
+        public void ActualizarUbicacion(string nuevoDestino)
+        {
+            if (string.IsNullOrWhiteSpace(nuevoDestino))
+                throw new ArgumentException("El nuevo destino de ubicación es obligatorio.", nameof(nuevoDestino));
+
+            UbicacionActual = nuevoDestino.Trim();
+            RegistrarDestinoEnArreglo(UbicacionActual);
+        }
+
         public void RegistrarEntrega(string destinoVisitado, int tiempoTramoMinutos)
         {
             if (string.IsNullOrWhiteSpace(destinoVisitado))
@@ -41,13 +46,9 @@ namespace Core
                     nameof(tiempoTramoMinutos),
                     "El tiempo del tramo no puede ser negativo.");
 
-            string destinoNormalizado = destinoVisitado.Trim();
-
-            UbicacionActual = destinoNormalizado;
+            ActualizarUbicacion(destinoVisitado);
             TiempoTotalMinutos += tiempoTramoMinutos;
             CantidadEntregasRealizadas++;
-
-            RegistrarDestinoEnArreglo(destinoNormalizado);
         }
 
         public string[] ObtenerDestinosVisitados()
@@ -76,14 +77,6 @@ namespace Core
 
             _destinosVisitados[_cantidadDestinosVisitados] = destino;
             _cantidadDestinosVisitados++;
-        }
-        // En EstadoRecorridoEntrega.cs (enfocado en RF-20)
-        public void ActualizarUbicacion(string nuevoDestino)
-        {
-            if (string.IsNullOrWhiteSpace(nuevoDestino))
-                throw new ArgumentException("El nuevo destino de ubicación es obligatorio.", nameof(nuevoDestino));
-
-            UbicacionActual = nuevoDestino.Trim();
         }
     }
 }

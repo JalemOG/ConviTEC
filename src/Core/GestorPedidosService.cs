@@ -1,0 +1,141 @@
+using System;
+using DataStructures;
+
+namespace Core
+{
+    public class GestorPedidosService
+    {
+        private readonly string _codigoSede;
+        private readonly InventarioLocal _inventarioLocal;
+        private readonly ListaEnlazada<Pedido> _pedidosPendientes;
+        private readonly ListaEnlazada<Pedido> _historialPedidos;
+        private readonly Func<DateTime> _reloj;
+        private int _correlativo;
+
+        public string CodigoSede => _codigoSede;
+        public ListaEnlazada<Pedido> PedidosPendientes => _pedidosPendientes;
+        public ListaEnlazada<Pedido> HistorialPedidos => _historialPedidos;
+
+        public GestorPedidosService(
+            string codigoSede,
+            InventarioLocal inventarioLocal,
+            ListaEnlazada<Pedido>? pedidosPendientes = null,
+            ListaEnlazada<Pedido>? historialPedidos = null,
+            Func<DateTime>? reloj = null)
+        {
+            if (string.IsNullOrWhiteSpace(codigoSede))
+                throw new ArgumentException("El código de la sede es obligatorio.", nameof(codigoSede));
+
+            _codigoSede = codigoSede.Trim();
+            _inventarioLocal = inventarioLocal ?? throw new ArgumentNullException(nameof(inventarioLocal));
+            _pedidosPendientes = pedidosPendientes ?? new ListaEnlazada<Pedido>();
+            _historialPedidos = historialPedidos ?? new ListaEnlazada<Pedido>();
+            _reloj = reloj ?? (() => DateTime.UtcNow);
+            _correlativo = 0;
+        }
+
+        public ResultadoCreacionPedido CrearPedido(SolicitudCrearPedido? solicitud)
+        {
+            if (solicitud == null)
+                return ResultadoCreacionPedido.Rechazado("La solicitud del pedido no puede ser nula.");
+
+            if (string.IsNullOrWhiteSpace(solicitud.DestinoEntrega))
+                return ResultadoCreacionPedido.Rechazado("Debe indicar un punto geográfico de entrega.");
+
+            if (solicitud.Items.Length == 0)
+                return ResultadoCreacionPedido.Rechazado("El pedido debe incluir al menos un producto.");
+
+            // Consolidamos líneas por código de producto usando un arreglo nativo temporal
+            // para evitar duplicados dentro del mismo pedido.
+            var itemsConsolidados = new ItemPedido[solicitud.Items.Length];
+            int cantidadConsolidada = 0;
+
+            for (int i = 0; i < solicitud.Items.Length; i++)
+            {
+                SolicitudItemPedido? linea = solicitud.Items[i];
+                if (linea == null)
+                    return ResultadoCreacionPedido.Rechazado("El detalle del pedido contiene una línea nula.");
+
+                if (string.IsNullOrWhiteSpace(linea.CodigoProducto))
+                    return ResultadoCreacionPedido.Rechazado("Todos los productos deben tener un código válido.");
+
+                if (linea.Cantidad <= 0)
+                    return ResultadoCreacionPedido.Rechazado(
+                        $"La cantidad requerida para el producto '{linea.CodigoProducto}' debe ser mayor que cero.");
+
+                string codigoNormalizado = linea.CodigoProducto.Trim();
+
+                if (!_inventarioLocal.TryObtenerItem(codigoNormalizado, out ItemInventarioSede? itemInventario) ||
+                    itemInventario == null)
+                {
+                    return ResultadoCreacionPedido.Rechazado(
+                        $"El producto con código '{codigoNormalizado}' no existe en el inventario.");
+                }
+
+                int indiceExistente = BuscarIndiceItem(itemsConsolidados, cantidadConsolidada, codigoNormalizado);
+                if (indiceExistente >= 0)
+                {
+                    int cantidadAcumulada = itemsConsolidados[indiceExistente].Cantidad + linea.Cantidad;
+                    itemsConsolidados[indiceExistente] = new ItemPedido(
+                        itemInventario.Producto,
+                        cantidadAcumulada,
+                        itemInventario.Producto.Precio);
+                }
+                else
+                {
+                    itemsConsolidados[cantidadConsolidada] = new ItemPedido(
+                        itemInventario.Producto,
+                        linea.Cantidad,
+                        itemInventario.Producto.Precio);
+                    cantidadConsolidada++;
+                }
+            }
+
+            // En el Sprint 2 aquí entrará la validación de alcanzabilidad en el grafo (RF-16/RF-17)
+            // y en el Sprint 3 la coordinación/reserva con sedes remotas vía RabbitMQ (RF-11/RF-13).
+
+            var itemsFinales = new ItemPedido[cantidadConsolidada];
+            Array.Copy(itemsConsolidados, itemsFinales, cantidadConsolidada);
+
+            string sedeOrigen = string.IsNullOrWhiteSpace(solicitud.CodigoSedeOrigen)
+                ? _codigoSede
+                : solicitud.CodigoSedeOrigen.Trim();
+
+            string idPedido = GenerarIdPedido(sedeOrigen);
+
+            var pedido = new Pedido(
+                id: idPedido,
+                codigoSedeOrigen: sedeOrigen,
+                destinoEntrega: solicitud.DestinoEntrega.Trim(),
+                items: itemsFinales,
+                sedesInvolucradas: new[] { _codigoSede },
+                fechaCreacion: _reloj());
+
+            _pedidosPendientes.AgregarAlFinal(pedido);
+            _historialPedidos.AgregarAlFinal(pedido);
+
+            return ResultadoCreacionPedido.Creado(pedido);
+        }
+
+        private string GenerarIdPedido(string sedeOrigen)
+        {
+            _correlativo++;
+            string prefijoSede = sedeOrigen.Length >= 3
+                ? sedeOrigen.Substring(0, 3).ToUpperInvariant()
+                : sedeOrigen.ToUpperInvariant();
+
+            return $"{prefijoSede}-{_reloj():yyyyMMdd}-{_correlativo:D4}";
+        }
+
+        private static int BuscarIndiceItem(ItemPedido[] items, int cantidad, string codigoProducto)
+        {
+            for (int i = 0; i < cantidad; i++)
+            {
+                if (string.Equals(items[i].Producto.Codigo, codigoProducto, StringComparison.OrdinalIgnoreCase))
+                    return i;
+            }
+
+            return -1;
+        }
+    }
+}

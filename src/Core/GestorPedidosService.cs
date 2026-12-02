@@ -113,10 +113,6 @@ namespace Core
             var itemsFinales = new ItemPedido[cantidadConsolidada];
             Array.Copy(itemsConsolidados, itemsFinales, cantidadConsolidada);
 
-            string sedeOrigen = string.IsNullOrWhiteSpace(solicitud.CodigoSedeOrigen)
-                ? _codigoSede
-                : solicitud.CodigoSedeOrigen.Trim();
-
             string idPedido = GenerarIdPedido(sedeOrigen);
 
             var pedido = new Pedido(

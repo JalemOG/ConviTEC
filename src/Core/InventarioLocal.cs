@@ -95,5 +95,50 @@ namespace Core
                 unidadesIncorporadas: cantidad,
                 cantidadDisponibleActual: item.CantidadDisponible);
         }
+
+        public ResultadoDescuentoInventario DescontarUnidadesConfirmadas(string codigoProducto, int cantidad)
+        {
+            string codigoNormalizado = codigoProducto?.Trim().ToUpperInvariant() ?? string.Empty;
+
+            if (string.IsNullOrWhiteSpace(codigoNormalizado))
+            {
+                return ResultadoDescuentoInventario.Fallido(
+                    codigoNormalizado,
+                    cantidad,
+                    "El código del producto es obligatorio.");
+            }
+
+            if (cantidad <= 0)
+            {
+                return ResultadoDescuentoInventario.Fallido(
+                    codigoNormalizado,
+                    cantidad,
+                    "La cantidad a descontar debe ser mayor que cero.");
+            }
+
+            if (!TryObtenerItem(codigoNormalizado, out ItemInventarioSede? item) || item == null)
+            {
+                return ResultadoDescuentoInventario.Fallido(
+                    codigoNormalizado,
+                    cantidad,
+                    $"El producto con código '{codigoNormalizado}' no existe en el inventario local.");
+            }
+
+            if (item.CantidadReservada < cantidad || item.CantidadDisponible < cantidad)
+            {
+                return ResultadoDescuentoInventario.Fallido(
+                    codigoNormalizado,
+                    cantidad,
+                    $"No hay suficientes unidades reservadas/disponibles para confirmar '{codigoNormalizado}'.");
+            }
+
+            item.ConfirmarReserva(cantidad);
+
+            return ResultadoDescuentoInventario.Correcto(
+                item.Producto.Codigo,
+                cantidad,
+                item.CantidadDisponible,
+                item.CantidadReservada);
+        }
     }
 }

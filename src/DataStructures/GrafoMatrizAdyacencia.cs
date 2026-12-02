@@ -60,6 +60,64 @@ namespace DataStructures
             matrizAdyacencia[v, u] = tiempo; // Al ser no dirigido, se asigna en ambas direcciones
         }
 
+        public bool EsAlcanzable(string origen, string destino)
+        {
+            if (string.IsNullOrWhiteSpace(origen) || string.IsNullOrWhiteSpace(destino))
+                return false;
+
+            int indiceOrigen = ObtenerIndiceVertice(origen.Trim());
+            int indiceDestino = ObtenerIndiceVertice(destino.Trim());
+
+            if (indiceOrigen == -1 || indiceDestino == -1)
+                return false;
+
+            return EsAlcanzable(indiceOrigen, indiceDestino);
+        }
+
+        public bool EsAlcanzable(int indiceOrigen, int indiceDestino)
+        {
+            if (_totalVertices <= 0)
+                return false;
+
+            if (indiceOrigen < 0 || indiceOrigen >= _totalVertices ||
+                indiceDestino < 0 || indiceDestino >= _totalVertices)
+                return false;
+
+            if (indiceOrigen == indiceDestino)
+                return true;
+
+            bool[] visitado = new bool[_totalVertices];
+            int[] cola = new int[_totalVertices];
+            int frente = 0;
+            int final = 0;
+
+            visitado[indiceOrigen] = true;
+            cola[final++] = indiceOrigen;
+
+            while (frente < final)
+            {
+                int actual = cola[frente++];
+
+                for (int vecino = 0; vecino < _totalVertices; vecino++)
+                {
+                    if (vecino == actual || visitado[vecino])
+                        continue;
+
+                    int peso = _matrizAdyacencia[actual, vecino];
+                    if (peso > 0 && peso < Infinito)
+                    {
+                        if (vecino == indiceDestino)
+                            return true;
+
+                        visitado[vecino] = true;
+                        cola[final++] = vecino;
+                    }
+                }
+            }
+
+            return false;
+        }
+
         public int[,] ObtenerMatriz() => matrizAdyacencia;
         public string[] ObtenerVertices() => vertices;
         public int TotalVertices => totalVertices;

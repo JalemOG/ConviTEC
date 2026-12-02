@@ -137,5 +137,81 @@ namespace Core
 
             return -1;
         }
+
+        public bool ConsolidarYDespacharPedido(string idPedido, out string mensajeError)
+        {
+            mensajeError = string.Empty;
+
+            if (string.IsNullOrWhiteSpace(idPedido))
+            {
+                mensajeError = "El identificador del pedido es obligatorio.";
+                return false;
+            }
+
+            string idNormalizado = idPedido.Trim();
+
+            // Buscamos primero en pendientes sin remover hasta validar el descuento
+            Pedido[] pendientesActuales = _pedidosPendientes.ToArray();
+            Pedido? pedidoObjetivo = null;
+
+            for (int i = 0; i < pendientesActuales.Length; i++)
+            {
+                if (string.Equals(pendientesActuales[i].Id, idNormalizado, StringComparison.OrdinalIgnoreCase))
+                {
+                    pedidoObjetivo = pendientesActuales[i];
+                    break;
+                }
+            }
+
+            if (pedidoObjetivo == null)
+            {
+                mensajeError = $"No se encontró un pedido pendiente con ID '{idNormalizado}'.";
+                return false;
+            }
+
+            if (pedidoObjetivo.Estado == EstadoPedido.Entregado || pedidoObjetivo.Estado == EstadoPedido.Cancelado)
+            {
+                mensajeError = $"El pedido '{idNormalizado}' ya se encuentra en estado {pedidoObjetivo.Estado}.";
+                return false;
+            }
+
+            ItemPedido[] items = pedidoObjetivo.Items;
+            var descontados = new (string Codigo, int Cantidad)[items.Length];
+            int cantidadAplicada = 0;
+
+            for (int i = 0; i < items.Length; i++)
+            {
+                ResultadoDescuentoInventario resultado = _inventarioLocal.DescontarUnidadesConfirmadas(
+                    items[i].Producto.Codigo,
+                    items[i].Cantidad);
+
+                if (!resultado.Exitoso)
+                {
+                    // Revertir reservas confirmadas en líneas anteriores de este mismo pedido
+                    for (int j = 0; j < cantidadAplicada; j++)
+                    {
+                        if (_inventarioLocal.TryObtenerItem(descontados[j].Codigo, out ItemInventarioSede? itemRevertir) &&
+                            itemRevertir != null)
+                        {
+                            itemRevertir.AgregarStock(descontados[j].Cantidad);
+                            itemRevertir.Reservar(descontados[j].Cantidad);
+                        }
+                    }
+
+                    mensajeError = resultado.Mensaje;
+                    return false;
+                }
+
+                descontados[cantidadAplicada] = (resultado.CodigoProducto, resultado.UnidadesDescontadas);
+                cantidadAplicada++;
+            }
+
+            _pedidosPendientes.RemoverDonde(
+                p => string.Equals(p.Id, idNormalizado, StringComparison.OrdinalIgnoreCase),
+                out _);
+
+            pedidoObjetivo.CambiarEstado(EstadoPedido.Entregado);
+            return true;
+        }
     }
 }

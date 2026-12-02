@@ -7,6 +7,7 @@ namespace Core
     {
         private readonly string _codigoSede;
         private readonly InventarioLocal _inventarioLocal;
+        private readonly GrafoMatrizAdyacencia? _grafoRutas;
         private readonly ListaEnlazada<Pedido> _pedidosPendientes;
         private readonly ListaEnlazada<Pedido> _historialPedidos;
         private readonly Func<DateTime> _reloj;
@@ -19,6 +20,7 @@ namespace Core
         public GestorPedidosService(
             string codigoSede,
             InventarioLocal inventarioLocal,
+            GrafoMatrizAdyacencia? grafoRutas = null,
             ListaEnlazada<Pedido>? pedidosPendientes = null,
             ListaEnlazada<Pedido>? historialPedidos = null,
             Func<DateTime>? reloj = null)
@@ -28,6 +30,7 @@ namespace Core
 
             _codigoSede = codigoSede.Trim();
             _inventarioLocal = inventarioLocal ?? throw new ArgumentNullException(nameof(inventarioLocal));
+            _grafoRutas = grafoRutas;
             _pedidosPendientes = pedidosPendientes ?? new ListaEnlazada<Pedido>();
             _historialPedidos = historialPedidos ?? new ListaEnlazada<Pedido>();
             _reloj = reloj ?? (() => DateTime.UtcNow);
@@ -44,6 +47,19 @@ namespace Core
 
             if (solicitud.Items.Length == 0)
                 return ResultadoCreacionPedido.Rechazado("El pedido debe incluir al menos un producto.");
+
+            string sedeOrigen = string.IsNullOrWhiteSpace(solicitud.CodigoSedeOrigen)
+                ? _codigoSede
+                : solicitud.CodigoSedeOrigen.Trim();
+
+            string destinoNormalizado = solicitud.DestinoEntrega.Trim();
+
+            // RF-16 / RF-17: Verificar alcanzabilidad en el grafo antes de confirmar/encolar el pedido
+            if (_grafoRutas != null && !_grafoRutas.EsAlcanzable(sedeOrigen, destinoNormalizado))
+            {
+                return ResultadoCreacionPedido.Rechazado(
+                    $"Pedido rechazado: el destino '{destinoNormalizado}' no es alcanzable desde '{sedeOrigen}' (puede estar aislado en el grafo o no existir).");
+            }
 
             // Consolidamos líneas por código de producto usando un arreglo nativo temporal
             // para evitar duplicados dentro del mismo pedido.
@@ -96,10 +112,6 @@ namespace Core
 
             var itemsFinales = new ItemPedido[cantidadConsolidada];
             Array.Copy(itemsConsolidados, itemsFinales, cantidadConsolidada);
-
-            string sedeOrigen = string.IsNullOrWhiteSpace(solicitud.CodigoSedeOrigen)
-                ? _codigoSede
-                : solicitud.CodigoSedeOrigen.Trim();
 
             string idPedido = GenerarIdPedido(sedeOrigen);
 

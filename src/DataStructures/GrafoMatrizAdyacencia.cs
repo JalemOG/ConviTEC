@@ -76,18 +76,18 @@ namespace DataStructures
 
         public bool EsAlcanzable(int indiceOrigen, int indiceDestino)
         {
-            if (_totalVertices <= 0)
+            if (totalVertices <= 0)
                 return false;
 
-            if (indiceOrigen < 0 || indiceOrigen >= _totalVertices ||
-                indiceDestino < 0 || indiceDestino >= _totalVertices)
+            if (indiceOrigen < 0 || indiceOrigen >= totalVertices ||
+                indiceDestino < 0 || indiceDestino >= totalVertices)
                 return false;
 
             if (indiceOrigen == indiceDestino)
                 return true;
 
-            bool[] visitado = new bool[_totalVertices];
-            int[] cola = new int[_totalVertices];
+            bool[] visitado = new bool[totalVertices];
+            int[] cola = new int[totalVertices];
             int frente = 0;
             int final = 0;
 
@@ -98,12 +98,12 @@ namespace DataStructures
             {
                 int actual = cola[frente++];
 
-                for (int vecino = 0; vecino < _totalVertices; vecino++)
+                for (int vecino = 0; vecino < totalVertices; vecino++)
                 {
                     if (vecino == actual || visitado[vecino])
                         continue;
 
-                    int peso = _matrizAdyacencia[actual, vecino];
+                    int peso = matrizAdyacencia[actual, vecino];
                     if (peso > 0 && peso < Infinito)
                     {
                         if (vecino == indiceDestino)

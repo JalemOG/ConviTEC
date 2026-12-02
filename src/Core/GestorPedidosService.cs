@@ -225,5 +225,53 @@ namespace Core
             pedidoObjetivo.CambiarEstado(EstadoPedido.Entregado);
             return true;
         }
+        public ResultadoSeleccionPedido SeleccionarPedidoMasCercano(ResultadoDijkstra resultadoDijkstra)
+        {
+            if (_grafoRutas == null)
+                return ResultadoSeleccionPedido.SinPedidoAlcanzable(
+                    "No hay un grafo de rutas configurado en el servicio de pedidos.");
+
+            return SeleccionarPedidoMasCercano(_grafoRutas, resultadoDijkstra);
+        }
+
+        public ResultadoSeleccionPedido SeleccionarPedidoMasCercano(
+            GrafoMatrizAdyacencia grafo,
+            ResultadoDijkstra resultadoDijkstra)
+        {
+            if (grafo == null)
+                throw new ArgumentNullException(nameof(grafo));
+
+            if (resultadoDijkstra == null)
+                throw new ArgumentNullException(nameof(resultadoDijkstra));
+
+            Pedido[] pendientes = _pedidosPendientes.ToArray();
+            if (pendientes.Length == 0)
+                return ResultadoSeleccionPedido.SinPedidoAlcanzable(
+                    "No hay pedidos pendientes por entregar.");
+
+            int[] indicesDestinos = new int[pendientes.Length];
+            for (int i = 0; i < pendientes.Length; i++)
+            {
+                indicesDestinos[i] = grafo.ObtenerIndiceVertice(pendientes[i].DestinoEntrega);
+            }
+
+            int indiceMasCercano = resultadoDijkstra.ObtenerIndiceDestinoMasCercano(indicesDestinos);
+            if (indiceMasCercano == -1)
+                return ResultadoSeleccionPedido.SinPedidoAlcanzable(
+                    "Ningún pedido pendiente tiene un destino alcanzable desde la ubicación actual.");
+
+            for (int i = 0; i < pendientes.Length; i++)
+            {
+                if (indicesDestinos[i] == indiceMasCercano)
+                {
+                    int tiempoTrasladoMinutos = resultadoDijkstra.ObtenerDistancia(indiceMasCercano);
+                    return ResultadoSeleccionPedido.Seleccionado(pendientes[i], tiempoTrasladoMinutos);
+                }
+            }
+
+            return ResultadoSeleccionPedido.SinPedidoAlcanzable(
+                "No fue posible asociar el destino más cercano a un pedido pendiente.");
+        }
+    
     }
 }

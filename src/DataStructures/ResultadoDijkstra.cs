@@ -82,5 +82,39 @@ namespace DataStructures
 
             return camino;
         }
+
+        public int ObtenerIndiceDestinoMasCercano(int[] indicesDestinos)
+        {
+            if (indicesDestinos == null || indicesDestinos.Length == 0)
+                return -1;
+
+            int mejorIndiceDestino = -1;
+            int menorDistancia = ValorInfinito;
+
+            for (int i = 0; i < indicesDestinos.Length; i++)
+            {
+                int candidato = indicesDestinos[i];
+                if (!EsAlcanzable(candidato))
+                    continue;
+
+                int distancia = _distancias[candidato];
+                if (distancia < menorDistancia)
+                {
+                    menorDistancia = distancia;
+                    mejorIndiceDestino = candidato;
+                }
+            }
+
+            return mejorIndiceDestino;
+        }
+
+        public int ObtenerMenorDistancia(int[] indicesDestinos)
+        {
+            int mejorIndice = ObtenerIndiceDestinoMasCercano(indicesDestinos);
+            if (mejorIndice == -1)
+                return ValorInfinito;
+
+            return _distancias[mejorIndice];
+        }
     }
 }

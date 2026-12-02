@@ -47,5 +47,16 @@ namespace Core
 
             return listado;
         }
+
+        public bool TryObtenerItem(string codigoProducto, out ItemInventarioSede? item)
+        {
+            if (string.IsNullOrWhiteSpace(codigoProducto))
+            {
+                item = null;
+                return false;
+            }
+
+            return _arbolInventario.Buscar(codigoProducto.Trim(), out item);
+        }
     }
 }

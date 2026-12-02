@@ -63,7 +63,7 @@ namespace Core
                     return ResultadoCreacionPedido.Rechazado(
                         $"La cantidad requerida para el producto '{linea.CodigoProducto}' debe ser mayor que cero.");
 
-                string codigoNormalizado = linea.CodigoProducto.Trim();
+                string codigoNormalizado = linea.CodigoProducto.Trim().ToUpperInvariant();;
 
                 if (!_inventarioLocal.TryObtenerItem(codigoNormalizado, out ItemInventarioSede? itemInventario) ||
                     itemInventario == null)

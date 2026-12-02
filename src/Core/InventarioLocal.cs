@@ -56,7 +56,8 @@ namespace Core
                 return false;
             }
 
-            return _arbolInventario.Buscar(codigoProducto.Trim(), out item);
+            string codigoNormalizado = codigoProducto.Trim().ToUpperInvariant();
+            return _arbolInventario.Buscar(codigoNormalizado, out item);
         }
     }
 }

@@ -272,6 +272,19 @@ namespace Core
             return ResultadoSeleccionPedido.SinPedidoAlcanzable(
                 "No fue posible asociar el destino más cercano a un pedido pendiente.");
         }
+
+        public void ActualizarUbicacionTrasEntrega(
+            EstadoRecorridoEntrega estadoRecorrido,
+            Pedido pedidoEntregado)
+        {
+            if (estadoRecorrido == null)
+                throw new ArgumentNullException(nameof(estadoRecorrido));
+
+            if (pedidoEntregado == null)
+                throw new ArgumentNullException(nameof(pedidoEntregado));
+
+            estadoRecorrido.ActualizarUbicacion(pedidoEntregado.DestinoEntrega);
+        }
     
     }
 }

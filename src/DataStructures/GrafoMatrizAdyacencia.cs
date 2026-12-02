@@ -6,7 +6,7 @@ namespace DataStructures
         private int[,] matrizAdyacencia; // Matriz bidimensional nativa para los tiempos (pesos)
         private int capacidad;         // Número máximo de vértices
         private int totalVertices;     // Contador actual de vértices agregados
-        private const int Infinito = 999999; // Representa ausencia de ruta directa
+        public const int Infinito = 999999; // Representa ausencia de ruta directa
 
         public GrafoMatrizAdyacencia(int capacidadMaxima)
         {

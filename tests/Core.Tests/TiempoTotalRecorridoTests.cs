@@ -10,7 +10,7 @@ namespace Core.Tests
         {
             var inventario = new InventarioLocal("SEDE-SJ");
             var producto = new Producto("P001", "Café Tarrazú", "500g", "Bebidas", 4000m);
-            var item = new ItemInventarioSede(producto, "SEDE-SJ", 50, 0);
+            var item = new ItemInventarioSede("SEDE-SJ", producto, 50);
             inventario.EstablecerItem(item);
             return inventario;
         }

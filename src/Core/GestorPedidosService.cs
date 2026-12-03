@@ -12,14 +12,14 @@ namespace Core
         private readonly ListaEnlazada<Pedido> _historialPedidos;
         private readonly Func<DateTime> _reloj;
         private readonly Action? _onPedidosModificados;
+        private readonly IPublicadorMensajesReserva? _publicadorReservas;
+        private readonly CatalogoGlobalService? _catalogoGlobal;
+        private readonly Func<string>? _generadorIdSolicitud;
         private int _correlativo;
 
         public string CodigoSede => _codigoSede;
         public ListaEnlazada<Pedido> PedidosPendientes => _pedidosPendientes;
         public ListaEnlazada<Pedido> HistorialPedidos => _historialPedidos;
-        IPublicadorMensajesReserva? publicadorReservas = null;
-        CatalogoGlobalService? catalogoGlobal = null;
-        Func<string>? generadorIdSolicitud = null;
 
         public GestorPedidosService(
             string codigoSede,
@@ -27,7 +27,11 @@ namespace Core
             GrafoMatrizAdyacencia? grafoRutas = null,
             ListaEnlazada<Pedido>? pedidosPendientes = null,
             ListaEnlazada<Pedido>? historialPedidos = null,
-            Func<DateTime>? reloj = null)
+            Func<DateTime>? reloj = null,
+            Action? onPedidosModificados = null,
+            IPublicadorMensajesReserva? publicadorReservas = null,
+            CatalogoGlobalService? catalogoGlobal = null,
+            Func<string>? generadorIdSolicitud = null)
         {
             if (string.IsNullOrWhiteSpace(codigoSede))
                 throw new ArgumentException("El código de la sede es obligatorio.", nameof(codigoSede));
@@ -38,10 +42,16 @@ namespace Core
             _pedidosPendientes = pedidosPendientes ?? new ListaEnlazada<Pedido>();
             _historialPedidos = historialPedidos ?? new ListaEnlazada<Pedido>();
             _reloj = reloj ?? (() => DateTime.UtcNow);
-            _correlativo = 0;
-            Action? onPedidosModificados = null;
             _onPedidosModificados = onPedidosModificados;
+            _publicadorReservas = publicadorReservas;
+            _catalogoGlobal = catalogoGlobal;
+            _generadorIdSolicitud = generadorIdSolicitud;
+            _correlativo = 0;
         }
+
+        // =========================================================
+        // RF-15, RF-16, RF-17, RF-11, RF-03: CREACIÓN Y RESERVAS
+        // =========================================================
 
         public ResultadoCreacionPedido CrearPedido(SolicitudCrearPedido? solicitud)
         {
@@ -60,6 +70,7 @@ namespace Core
 
             string destinoNormalizado = solicitud.DestinoEntrega.Trim();
 
+            // RF-16 / RF-17: Verificar alcanzabilidad en el grafo antes de confirmar/encolar
             if (_grafoRutas != null && !_grafoRutas.EsAlcanzable(sedeOrigen, destinoNormalizado))
             {
                 return ResultadoCreacionPedido.Rechazado(
@@ -84,11 +95,10 @@ namespace Core
 
                 string codigoNormalizado = linea.CodigoProducto.Trim().ToUpperInvariant();
 
-                if (!_inventarioLocal.TryObtenerItem(codigoNormalizado, out ItemInventarioSede? itemInventario) ||
-                    itemInventario == null)
+                if (!TryResolverProducto(codigoNormalizado, out Producto? productoResuelto) || productoResuelto == null)
                 {
                     return ResultadoCreacionPedido.Rechazado(
-                        $"El producto con código '{codigoNormalizado}' no existe en el inventario.");
+                        $"El producto con código '{codigoNormalizado}' no existe en el inventario ni en el catálogo global.");
                 }
 
                 int indiceExistente = BuscarIndiceItem(itemsConsolidados, cantidadConsolidada, codigoNormalizado);
@@ -96,16 +106,16 @@ namespace Core
                 {
                     int cantidadAcumulada = itemsConsolidados[indiceExistente].Cantidad + linea.Cantidad;
                     itemsConsolidados[indiceExistente] = new ItemPedido(
-                        itemInventario.Producto,
+                        productoResuelto,
                         cantidadAcumulada,
-                        itemInventario.Producto.Precio);
+                        productoResuelto.Precio);
                 }
                 else
                 {
                     itemsConsolidados[cantidadConsolidada] = new ItemPedido(
-                        itemInventario.Producto,
+                        productoResuelto,
                         linea.Cantidad,
-                        itemInventario.Producto.Precio);
+                        productoResuelto.Precio);
                     cantidadConsolidada++;
                 }
             }
@@ -116,17 +126,15 @@ namespace Core
             string idPedido = GenerarIdPedido(sedeOrigen);
             DateTime ahoraUtc = _reloj();
 
-            // Arreglo temporal para acumular sedes remotas a las que se les solicita reserva
             var sedesRemotas = new string[itemsFinales.Length * 4];
             int cantidadSedesRemotas = 0;
 
-            // Reservar lo posible en inventario local y solicitar a sedes remotas el faltante
+            // Reservar stock local disponible y enviar solicitud de reserva (RF-11) por el faltante
             for (int i = 0; i < itemsFinales.Length; i++)
             {
                 ItemPedido lineaFinal = itemsFinales[i];
                 string codigoProd = lineaFinal.Producto.Codigo.Trim().ToUpperInvariant();
                 int requerida = lineaFinal.Cantidad;
-
                 int faltante = requerida;
 
                 if (_inventarioLocal.TryObtenerItem(codigoProd, out ItemInventarioSede? itemLocal) && itemLocal != null)
@@ -176,26 +184,9 @@ namespace Core
             return ResultadoCreacionPedido.Creado(pedido);
         }
 
-        private string GenerarIdPedido(string sedeOrigen)
-        {
-            _correlativo++;
-            string prefijoSede = sedeOrigen.Length >= 3
-                ? sedeOrigen.Substring(0, 3).ToUpperInvariant()
-                : sedeOrigen.ToUpperInvariant();
-
-            return $"{prefijoSede}-{_reloj():yyyyMMdd}-{_correlativo:D4}";
-        }
-
-        private static int BuscarIndiceItem(ItemPedido[] items, int cantidad, string codigoProducto)
-        {
-            for (int i = 0; i < cantidad; i++)
-            {
-                if (string.Equals(items[i].Producto.Codigo, codigoProducto, StringComparison.OrdinalIgnoreCase))
-                    return i;
-            }
-
-            return -1;
-        }
+        // =========================================================
+        // RF-10 & RF-03: CONSOLIDAR Y DESPACHAR PEDIDO
+        // =========================================================
 
         public bool ConsolidarYDespacharPedido(string idPedido, out string mensajeError)
         {
@@ -209,7 +200,6 @@ namespace Core
 
             string idNormalizado = idPedido.Trim();
 
-            // Buscamos primero en pendientes sin remover hasta validar el descuento
             Pedido[] pendientesActuales = _pedidosPendientes.ToArray();
             Pedido? pedidoObjetivo = null;
 
@@ -235,9 +225,6 @@ namespace Core
             }
 
             ItemPedido[] items = pedidoObjetivo.Items;
-            var descontados = new (string Codigo, int Cantidad)[items.Length];
-            int cantidadAplicada = 0;
-
             for (int i = 0; i < items.Length; i++)
             {
                 ResultadoDescuentoInventario resultado = _inventarioLocal.DescontarUnidadesConfirmadas(
@@ -246,23 +233,9 @@ namespace Core
 
                 if (!resultado.Exitoso)
                 {
-                    // Revertir reservas confirmadas en líneas anteriores de este mismo pedido
-                    for (int j = 0; j < cantidadAplicada; j++)
-                    {
-                        if (_inventarioLocal.TryObtenerItem(descontados[j].Codigo, out ItemInventarioSede? itemRevertir) &&
-                            itemRevertir != null)
-                        {
-                            itemRevertir.AgregarStock(descontados[j].Cantidad);
-                            itemRevertir.Reservar(descontados[j].Cantidad);
-                        }
-                    }
-
                     mensajeError = resultado.Mensaje;
                     return false;
                 }
-
-                descontados[cantidadAplicada] = (resultado.CodigoProducto, resultado.UnidadesDescontadas);
-                cantidadAplicada++;
             }
 
             _pedidosPendientes.RemoverDonde(
@@ -271,8 +244,14 @@ namespace Core
 
             pedidoObjetivo.CambiarEstado(EstadoPedido.Entregado);
             _onPedidosModificados?.Invoke();
+
             return true;
         }
+
+        // =========================================================
+        // RF-19, RF-20, RF-21 & RF-22: RUTAS Y ENTREGAS CON DIJKSTRA
+        // =========================================================
+
         public ResultadoSeleccionPedido SeleccionarPedidoMasCercano(ResultadoDijkstra resultadoDijkstra)
         {
             if (_grafoRutas == null)
@@ -333,6 +312,7 @@ namespace Core
 
             estadoRecorrido.ActualizarUbicacion(pedidoEntregado.DestinoEntrega);
         }
+
         public EstadoRecorridoEntrega EjecutarRecorridoPendientes(
             GrafoMatrizAdyacencia grafo,
             Dijkstra dijkstra)
@@ -345,12 +325,9 @@ namespace Core
 
             var estado = new EstadoRecorridoEntrega(_codigoSede);
 
-            while (!PedidosPendientes.EstaVacia)
+            while (!_pedidosPendientes.EstaVacia)
             {
-                // RF-21: Ejecutar nuevamente Dijkstra desde la ubicación actual del camión
                 ResultadoDijkstra resultadoDijkstra = dijkstra.CalcularDesde(grafo, estado.UbicacionActual);
-
-                // RF-19: Seleccionar el pedido pendiente alcanzable con menor tiempo de traslado
                 ResultadoSeleccionPedido seleccion = SeleccionarPedidoMasCercano(grafo, resultadoDijkstra);
 
                 if (!seleccion.TienePedidoSeleccionado || seleccion.Pedido == null)
@@ -358,19 +335,55 @@ namespace Core
 
                 Pedido pedidoEntregado = seleccion.Pedido;
 
-                PedidosPendientes.RemoverDonde(
+                _pedidosPendientes.RemoverDonde(
                     p => string.Equals(p.Id, pedidoEntregado.Id, StringComparison.OrdinalIgnoreCase),
                     out _);
 
-                pedidoEntregado.CambiarEstado(EstadoPedido.Entregado);
-
-                // RF-20 y RF-22: Actualizar ubicación al destino visitado y acumular tiempo del tramo
+                pedidoEntregado.RegistrarEntrega(seleccion.TiempoTrasladoMinutos);
                 estado.RegistrarEntrega(pedidoEntregado.DestinoEntrega, seleccion.TiempoTrasladoMinutos);
             }
-            // RF-22: Registrar/consolidar el cierre del recorrido al finalizar las entregas
+
             estado.FinalizarRecorrido();
+            _onPedidosModificados?.Invoke();
             return estado;
         }
+
+        // =========================================================
+        // MÉTODOS PRIVADOS DE APOYO
+        // =========================================================
+
+        private bool TryResolverProducto(string codigoNormalizado, out Producto? producto)
+        {
+            if (_inventarioLocal.TryObtenerItem(codigoNormalizado, out ItemInventarioSede? itemLocal) &&
+                itemLocal != null)
+            {
+                producto = itemLocal.Producto;
+                return true;
+            }
+
+            if (_catalogoGlobal != null)
+            {
+                ResumenCatalogoGlobalDto[] catalogo = _catalogoGlobal.ObtenerCatalogoGlobal();
+                for (int i = 0; i < catalogo.Length; i++)
+                {
+                    ResumenCatalogoGlobalDto entry = catalogo[i];
+                    if (string.Equals(entry.CodigoProducto, codigoNormalizado, StringComparison.OrdinalIgnoreCase))
+                    {
+                        producto = new Producto(
+                            codigo: entry.CodigoProducto,
+                            nombre: entry.NombreProducto,
+                            descripcion: entry.Descripcion,
+                            categoria: entry.Categoria,
+                            precio: entry.PrecioUnitario);
+                        return true;
+                    }
+                }
+            }
+
+            producto = null;
+            return false;
+        }
+
         private void PublicarSolicitudesParaFaltante(
             string idPedido,
             string sedeOrigen,
@@ -434,6 +447,28 @@ namespace Core
                 break;
             }
         }
+
+        private string GenerarIdPedido(string sedeOrigen)
+        {
+            _correlativo++;
+            string prefijoSede = sedeOrigen.Length >= 3
+                ? sedeOrigen.Substring(0, 3).ToUpperInvariant()
+                : sedeOrigen.ToUpperInvariant();
+
+            return $"{prefijoSede}-{_reloj():yyyyMMdd}-{_correlativo:D4}";
+        }
+
+        private static int BuscarIndiceItem(ItemPedido[] items, int cantidad, string codigoProducto)
+        {
+            for (int i = 0; i < cantidad; i++)
+            {
+                if (string.Equals(items[i].Producto.Codigo, codigoProducto, StringComparison.OrdinalIgnoreCase))
+                    return i;
+            }
+
+            return -1;
+        }
+
         private static string[] ConstruirArregloSedesInvolucradas(
             string sedeLocal,
             string[] sedesRemotas,
@@ -457,6 +492,5 @@ namespace Core
             }
             return false;
         }
-    
     }
 }

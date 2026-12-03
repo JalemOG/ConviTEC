@@ -57,21 +57,6 @@ namespace Core
             RegistrarDestinoEnArreglo(UbicacionActual);
         }
 
-        public void RegistrarEntrega(string destinoVisitado, int tiempoTramoMinutos)
-        {
-            if (string.IsNullOrWhiteSpace(destinoVisitado))
-                throw new ArgumentException("El destino visitado es obligatorio.", nameof(destinoVisitado));
-
-            if (tiempoTramoMinutos < 0)
-                throw new ArgumentOutOfRangeException(
-                    nameof(tiempoTramoMinutos),
-                    "El tiempo del tramo no puede ser negativo.");
-
-            ActualizarUbicacion(destinoVisitado);
-            TiempoTotalMinutos += tiempoTramoMinutos;
-            CantidadEntregasRealizadas++;
-        }
-
         public string[] ObtenerDestinosVisitados()
         {
             var resultado = new string[_cantidadDestinosVisitados];

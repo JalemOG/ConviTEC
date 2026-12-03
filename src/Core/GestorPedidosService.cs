@@ -319,7 +319,8 @@ namespace Core
                 // RF-20 y RF-22: Actualizar ubicación al destino visitado y acumular tiempo del tramo
                 estado.RegistrarEntrega(pedidoEntregado.DestinoEntrega, seleccion.TiempoTrasladoMinutos);
             }
-
+            // RF-22: Registrar/consolidar el cierre del recorrido al finalizar las entregas
+            estado.FinalizarRecorrido();
             return estado;
         }
     

@@ -11,6 +11,7 @@ namespace Core
         public string UbicacionActual { get; private set; }
         public int TiempoTotalMinutos { get; private set; }
         public int CantidadEntregasRealizadas { get; private set; }
+        public bool Finalizado { get; private set; }
 
         public EstadoRecorridoEntrega(string sedeOrigen)
         {
@@ -22,22 +23,17 @@ namespace Core
             UbicacionActual = origenNormalizado;
             TiempoTotalMinutos = 0;
             CantidadEntregasRealizadas = 0;
+            Finalizado = false;
 
             _destinosVisitados = new string[4];
             _cantidadDestinosVisitados = 0;
         }
 
-        public void ActualizarUbicacion(string nuevoDestino)
-        {
-            if (string.IsNullOrWhiteSpace(nuevoDestino))
-                throw new ArgumentException("El nuevo destino de ubicación es obligatorio.", nameof(nuevoDestino));
-
-            UbicacionActual = nuevoDestino.Trim();
-            RegistrarDestinoEnArreglo(UbicacionActual);
-        }
-
         public void RegistrarEntrega(string destinoVisitado, int tiempoTramoMinutos)
         {
+            if (Finalizado)
+                throw new InvalidOperationException("No se pueden registrar entregas en un recorrido ya finalizado.");
+
             if (string.IsNullOrWhiteSpace(destinoVisitado))
                 throw new ArgumentException("El destino visitado es obligatorio.", nameof(destinoVisitado));
 
@@ -46,9 +42,17 @@ namespace Core
                     nameof(tiempoTramoMinutos),
                     "El tiempo del tramo no puede ser negativo.");
 
-            ActualizarUbicacion(destinoVisitado);
+            string destinoNormalizado = destinoVisitado.Trim();
+            UbicacionActual = destinoNormalizado;
             TiempoTotalMinutos += tiempoTramoMinutos;
             CantidadEntregasRealizadas++;
+
+            RegistrarDestinoEnArreglo(destinoNormalizado);
+        }
+
+        public void FinalizarRecorrido()
+        {
+            Finalizado = true;
         }
 
         public string[] ObtenerDestinosVisitados()
@@ -60,6 +64,16 @@ namespace Core
             }
 
             return resultado;
+        }
+        public void ActualizarUbicacion(string nuevaUbicacion)
+        {
+            if (Finalizado)
+                throw new InvalidOperationException("No se puede actualizar la ubicación en un recorrido ya finalizado.");
+
+            if (string.IsNullOrWhiteSpace(nuevaUbicacion))
+                throw new ArgumentException("La nueva ubicación es obligatoria.", nameof(nuevaUbicacion));
+
+            UbicacionActual = nuevaUbicacion.Trim();
         }
 
         private void RegistrarDestinoEnArreglo(string destino)

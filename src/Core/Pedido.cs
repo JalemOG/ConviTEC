@@ -12,9 +12,10 @@ namespace Core
         public string CodigoSedeOrigen { get; }
         public string DestinoEntrega { get; }
         public EstadoPedido Estado { get; private set; }
+        public int? MinutosTraslado { get; private set; }
 
-        public ItemPedido[] Items => _items;
-        public string[] SedesInvolucradas => _sedesInvolucradas;
+        public ItemPedido[] Items => ClonarItems(_items);
+        public string[] SedesInvolucradas => ClonarStrings(_sedesInvolucradas);
 
         public decimal MontoTotal
         {
@@ -60,27 +61,65 @@ namespace Core
             DestinoEntrega = destinoEntrega.Trim();
             FechaCreacion = fechaCreacion ?? DateTime.UtcNow;
             Estado = EstadoPedido.Pendiente;
+            MinutosTraslado = null;
 
-            _items = new ItemPedido[items.Length];
-            Array.Copy(items, _items, items.Length);
-
-            if (sedesInvolucradas != null && sedesInvolucradas.Length > 0)
-            {
-                _sedesInvolucradas = new string[sedesInvolucradas.Length];
-                for (int i = 0; i < sedesInvolucradas.Length; i++)
-                {
-                    _sedesInvolucradas[i] = sedesInvolucradas[i]?.Trim() ?? string.Empty;
-                }
-            }
-            else
-            {
-                _sedesInvolucradas = new[] { CodigoSedeOrigen };
-            }
+            _items = ClonarItems(items);
+            _sedesInvolucradas = ConstruirSedesInvolucradas(CodigoSedeOrigen, sedesInvolucradas);
         }
 
         public void CambiarEstado(EstadoPedido nuevoEstado)
         {
             Estado = nuevoEstado;
+        }
+
+        public void RegistrarEntrega(int minutosTraslado)
+        {
+            if (minutosTraslado < 0)
+                throw new ArgumentOutOfRangeException(
+                    nameof(minutosTraslado),
+                    "Los minutos de traslado no pueden ser negativos.");
+
+            Estado = EstadoPedido.Entregado;
+            MinutosTraslado = minutosTraslado;
+        }
+
+        private static ItemPedido[] ClonarItems(ItemPedido[] origen)
+        {
+            var copia = new ItemPedido[origen.Length];
+            Array.Copy(origen, copia, origen.Length);
+            return copia;
+        }
+
+        private static string[] ClonarStrings(string[] origen)
+        {
+            var copia = new string[origen.Length];
+            Array.Copy(origen, copia, origen.Length);
+            return copia;
+        }
+
+        private static string[] ConstruirSedesInvolucradas(string sedeOrigen, string[]? sedesEntrada)
+        {
+            if (sedesEntrada == null || sedesEntrada.Length == 0)
+                return new[] { sedeOrigen };
+
+            var temporales = new string[sedesEntrada.Length];
+            int count = 0;
+
+            for (int i = 0; i < sedesEntrada.Length; i++)
+            {
+                if (!string.IsNullOrWhiteSpace(sedesEntrada[i]))
+                {
+                    temporales[count] = sedesEntrada[i].Trim();
+                    count++;
+                }
+            }
+
+            if (count == 0)
+                return new[] { sedeOrigen };
+
+            var resultado = new string[count];
+            Array.Copy(temporales, resultado, count);
+            return resultado;
         }
     }
 }

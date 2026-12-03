@@ -1,0 +1,120 @@
+using System;
+using System.IO;
+using Core;
+using DataStructures;
+using Infrastructure;
+using Xunit;
+
+namespace Infrastructure.Tests
+{
+    public class PersistenciaLocalSedeWriterAdapterTests
+    {
+        private static string CrearCarpetaTemporal()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "convitec_writer_adapter_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+
+        private static void LimpiarCarpeta(string dir)
+        {
+            if (Directory.Exists(dir))
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+        }
+
+        // =========================================================
+        // 1. CASOS COMUNES Y DE INTEGRACIÓN
+        // =========================================================
+
+        [Fact]
+        public void Comun_ModificarInventarioYEstadoPedido_PersisteYReconstruyeEstadoIdentico()
+        {
+            string baseDir = CrearCarpetaTemporal();
+            string dirSede = Path.Combine(baseDir, "SEDE-SJ");
+
+            try
+            {
+                var escritor = new PersistenciaLocalSedeWriterAdapter(dirSede);
+                var inventario = new InventarioLocal(
+                    "SEDE-SJ",
+                    onInventarioModificado: inv => escritor.GuardarInventario(inv));
+
+                var cafe = new Producto("P001", "Café Molido", "Bolsa 500g", "Bebidas", 3500m);
+                var itemCafe = new ItemInventarioSede("SEDE-SJ", cafe, 20);
+                itemCafe.Reservar(5);
+                inventario.EstablecerItem(itemCafe);
+
+                var historial = new ListaEnlazada<Pedido>();
+                var pendientes = new ListaEnlazada<Pedido>();
+                var gestor = new GestorPedidosService(
+                    "SEDE-SJ",
+                    inventario,
+                    pedidosPendientes: pendientes,
+                    historialPedidos: historial,
+                    onPedidosModificados: () => escritor.GuardarPedidos(historial));
+
+                ResultadoCreacionPedido creado = gestor.CrearPedido(new SolicitudCrearPedido
+                {
+                    CodigoSedeOrigen = "SEDE-SJ",
+                    DestinoEntrega = "Cartago",
+                    Items = new[]
+                    {
+                        new SolicitudItemPedido { CodigoProducto = "P001", Cantidad = 3 }
+                    }
+                });
+
+                Assert.True(creado.CreadoExitosamente);
+                Assert.True(gestor.ConsolidarYDespacharPedido(creado.Pedido!.Id, out string error));
+                Assert.Equal(string.Empty, error);
+
+                var ventas = new ListaEnlazada<VentaRegistrada>();
+                escritor.GuardarVentas(ventas);
+
+                var lector = new PersistenciaLocalSedeAdapter();
+                EstadoSedeReconstruido reconstruido = lector.CargarYReconstruirSede(dirSede, "SEDE-SJ");
+
+                Assert.True(reconstruido.InventarioLocal.TryObtenerItem("P001", out ItemInventarioSede? itemRec));
+                Assert.Equal(17, itemRec!.CantidadDisponible); // 20 - 3
+                Assert.Equal(2, itemRec.CantidadReservada);   // 5 - 3
+
+                Assert.Equal(1, reconstruido.HistorialPedidos.Cantidad);
+                Assert.Equal(EstadoPedido.Entregado, reconstruido.HistorialPedidos.ObtenerPrimero().Estado);
+                Assert.Empty(reconstruido.PedidosPendientes.ToArray());
+            }
+            finally
+            {
+                LimpiarCarpeta(baseDir);
+            }
+        }
+
+        // =========================================================
+        // 2. CASOS EXTREMOS
+        // =========================================================
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("   ")]
+        public void Extremo_DirectorioSedeInvalido_LanzaArgumentException(string? dirInvalido)
+        {
+            Assert.Throws<ArgumentException>(() => new PersistenciaLocalSedeWriterAdapter(dirInvalido!));
+        }
+
+        [Fact]
+        public void Extremo_GuardarInventarioNulo_LanzaArgumentNullException()
+        {
+            string dir = CrearCarpetaTemporal();
+            try
+            {
+                var escritor = new PersistenciaLocalSedeWriterAdapter(dir);
+                Assert.Throws<ArgumentNullException>(() => escritor.GuardarInventario(null!));
+            }
+            finally
+            {
+                LimpiarCarpeta(dir);
+            }
+        }
+    }
+}

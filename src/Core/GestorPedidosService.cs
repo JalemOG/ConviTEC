@@ -37,6 +37,7 @@ namespace Core
             _reloj = reloj ?? (() => DateTime.UtcNow);
             _correlativo = 0;
             Action? onPedidosModificados = null;
+            _onPedidosModificados = onPedidosModificados;
         }
 
         public ResultadoCreacionPedido CrearPedido(SolicitudCrearPedido? solicitud)

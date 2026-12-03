@@ -18,6 +18,7 @@ namespace Core
             CodigoSede = codigoSede.Trim();
             _arbolInventario = new ArbolAvl<string, ItemInventarioSede>();
             Action<InventarioLocal>? onInventarioModificado = null;
+            _onInventarioModificado = onInventarioModificado;
         }
 
         public void EstablecerItem(ItemInventarioSede item)

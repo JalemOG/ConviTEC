@@ -11,6 +11,7 @@ namespace Core
         private readonly ListaEnlazada<Pedido> _pedidosPendientes;
         private readonly ListaEnlazada<Pedido> _historialPedidos;
         private readonly Func<DateTime> _reloj;
+        private readonly Action? _onPedidosModificados;
         private int _correlativo;
 
         public string CodigoSede => _codigoSede;
@@ -35,6 +36,7 @@ namespace Core
             _historialPedidos = historialPedidos ?? new ListaEnlazada<Pedido>();
             _reloj = reloj ?? (() => DateTime.UtcNow);
             _correlativo = 0;
+            Action? onPedidosModificados = null;
         }
 
         public ResultadoCreacionPedido CrearPedido(SolicitudCrearPedido? solicitud)
@@ -125,6 +127,7 @@ namespace Core
 
             _pedidosPendientes.AgregarAlFinal(pedido);
             _historialPedidos.AgregarAlFinal(pedido);
+            _onPedidosModificados?.Invoke();
 
             return ResultadoCreacionPedido.Creado(pedido);
         }
@@ -223,6 +226,7 @@ namespace Core
                 out _);
 
             pedidoObjetivo.CambiarEstado(EstadoPedido.Entregado);
+            _onPedidosModificados?.Invoke();
             return true;
         }
         public ResultadoSeleccionPedido SeleccionarPedidoMasCercano(ResultadoDijkstra resultadoDijkstra)

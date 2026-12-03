@@ -1,6 +1,7 @@
 using System;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Tasks;
 using Core;
 using RabbitMQ.Client;
 
@@ -10,33 +11,18 @@ namespace Infrastructure
     {
         private readonly RabbitMqConfiguracion _config;
         private readonly IConnection _connection;
-        private readonly IModel _channel;
+        private readonly IChannel _channel;
         private readonly JsonSerializerOptions _jsonOptions;
         private bool _disposed;
 
-        public RabbitMqPublicadorReservasAdapter(RabbitMqConfiguracion config)
+        private RabbitMqPublicadorReservasAdapter(
+            RabbitMqConfiguracion config,
+            IConnection connection,
+            IChannel channel)
         {
-            _config = config ?? throw new ArgumentNullException(nameof(config));
-
-            var factory = new ConnectionFactory
-            {
-                HostName = _config.HostName,
-                Port = _config.Port,
-                UserName = _config.UserName,
-                Password = _config.Password,
-                VirtualHost = _config.VirtualHost
-            };
-
-            _connection = factory.CreateConnection();
-            _channel = _connection.CreateModel();
-
-            _channel.ExchangeDeclare(
-                exchange: _config.ExchangeReservas,
-                type: ExchangeType.Topic,
-                durable: true,
-                autoDelete: false,
-                arguments: null);
-
+            _config = config;
+            _connection = connection;
+            _channel = channel;
             _jsonOptions = new JsonSerializerOptions
             {
                 PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -44,7 +30,39 @@ namespace Infrastructure
             };
         }
 
+        public static async Task<RabbitMqPublicadorReservasAdapter> CrearAsync(RabbitMqConfiguracion config)
+        {
+            if (config == null)
+                throw new ArgumentNullException(nameof(config));
+
+            var factory = new ConnectionFactory
+            {
+                HostName = config.HostName,
+                Port = config.Port,
+                UserName = config.UserName,
+                Password = config.Password,
+                VirtualHost = config.VirtualHost
+            };
+
+            IConnection connection = await factory.CreateConnectionAsync().ConfigureAwait(false);
+            IChannel channel = await connection.CreateChannelAsync().ConfigureAwait(false);
+
+            await channel.ExchangeDeclareAsync(
+                exchange: config.ExchangeReservas,
+                type: ExchangeType.Topic,
+                durable: true,
+                autoDelete: false,
+                arguments: null).ConfigureAwait(false);
+
+            return new RabbitMqPublicadorReservasAdapter(config, connection, channel);
+        }
+
         public void PublicarSolicitudReserva(SolicitudReservaRemotaDto solicitud)
+        {
+            PublicarSolicitudReservaAsync(solicitud).GetAwaiter().GetResult();
+        }
+
+        public async Task PublicarSolicitudReservaAsync(SolicitudReservaRemotaDto solicitud)
         {
             if (_disposed)
                 throw new ObjectDisposedException(nameof(RabbitMqPublicadorReservasAdapter));
@@ -56,19 +74,21 @@ namespace Infrastructure
             string json = JsonSerializer.Serialize(solicitud, _jsonOptions);
             byte[] body = Encoding.UTF8.GetBytes(json);
 
-            IBasicProperties props = _channel.CreateBasicProperties();
-            props.Persistent = true;
-            props.ContentType = "application/json";
-            props.MessageId = solicitud.IdSolicitudReserva;
-            props.CorrelationId = solicitud.IdPedido;
-            props.Timestamp = new AmqpTimestamp(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            var props = new BasicProperties
+            {
+                Persistent = true,
+                ContentType = "application/json",
+                MessageId = solicitud.IdSolicitudReserva,
+                CorrelationId = solicitud.IdPedido,
+                Timestamp = new AmqpTimestamp(DateTimeOffset.UtcNow.ToUnixTimeSeconds())
+            };
 
-            _channel.BasicPublish(
+            await _channel.BasicPublishAsync(
                 exchange: _config.ExchangeReservas,
                 routingKey: routingKey,
                 mandatory: false,
                 basicProperties: props,
-                body: body);
+                body: body).ConfigureAwait(false);
         }
 
         public void Dispose()
@@ -80,24 +100,20 @@ namespace Infrastructure
 
             try
             {
-                if (_channel.IsOpen)
-                    _channel.Close();
                 _channel.Dispose();
             }
             catch
             {
-                // Evita fallos al liberar recursos durante el cierre
+                // Evita fallos al liberar el canal
             }
 
             try
             {
-                if (_connection.IsOpen)
-                    _connection.Close();
                 _connection.Dispose();
             }
             catch
             {
-                // Evita fallos al liberar recursos durante el cierre
+                // Evita fallos al liberar la conexión
             }
         }
     }

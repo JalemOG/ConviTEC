@@ -372,14 +372,13 @@ namespace Core
                         producto = new Producto(
                             codigo: entry.CodigoProducto,
                             nombre: entry.NombreProducto,
-                            descripcion: entry.Descripcion,
+                            descripcion: string.Empty,
                             categoria: entry.Categoria,
-                            precio: entry.PrecioUnitario);
+                            precio: entry.Precio);
                         return true;
                     }
                 }
             }
-
             producto = null;
             return false;
         }

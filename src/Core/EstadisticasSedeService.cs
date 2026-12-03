@@ -184,5 +184,16 @@ namespace Core
                 unidadesVendidasTotales: mejor.UnidadesVendidas,
                 ingresoTotalGenerado: mejor.IngresoTotal);
         }
+
+        public ResultadoRendimientoPedido[] ObtenerPeoresPedidos(
+            ListaEnlazada<Pedido> pedidos,
+            int? limite = null)
+        {
+            ResultadoRendimientoPedido[] rendimientos = CalcularRendimientoPedidosEntregados(pedidos);
+            var selector = new ObtenerPeoresPedidos();
+            return selector.Ejecutar(rendimientos, limite);
+        }
     }
+
+
 }

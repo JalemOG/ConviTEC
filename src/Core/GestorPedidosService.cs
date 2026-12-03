@@ -17,6 +17,9 @@ namespace Core
         public string CodigoSede => _codigoSede;
         public ListaEnlazada<Pedido> PedidosPendientes => _pedidosPendientes;
         public ListaEnlazada<Pedido> HistorialPedidos => _historialPedidos;
+        IPublicadorMensajesReserva? publicadorReservas = null;
+        CatalogoGlobalService? catalogoGlobal = null;
+        Func<string>? generadorIdSolicitud = null;
 
         public GestorPedidosService(
             string codigoSede,
@@ -57,15 +60,12 @@ namespace Core
 
             string destinoNormalizado = solicitud.DestinoEntrega.Trim();
 
-            // RF-16 / RF-17: Verificar alcanzabilidad en el grafo antes de confirmar/encolar el pedido
             if (_grafoRutas != null && !_grafoRutas.EsAlcanzable(sedeOrigen, destinoNormalizado))
             {
                 return ResultadoCreacionPedido.Rechazado(
                     $"Pedido rechazado: el destino '{destinoNormalizado}' no es alcanzable desde '{sedeOrigen}' (puede estar aislado en el grafo o no existir).");
             }
 
-            // Consolidamos líneas por código de producto usando un arreglo nativo temporal
-            // para evitar duplicados dentro del mismo pedido.
             var itemsConsolidados = new ItemPedido[solicitud.Items.Length];
             int cantidadConsolidada = 0;
 
@@ -82,7 +82,7 @@ namespace Core
                     return ResultadoCreacionPedido.Rechazado(
                         $"La cantidad requerida para el producto '{linea.CodigoProducto}' debe ser mayor que cero.");
 
-                string codigoNormalizado = linea.CodigoProducto.Trim().ToUpperInvariant();;
+                string codigoNormalizado = linea.CodigoProducto.Trim().ToUpperInvariant();
 
                 if (!_inventarioLocal.TryObtenerItem(codigoNormalizado, out ItemInventarioSede? itemInventario) ||
                     itemInventario == null)
@@ -110,21 +110,64 @@ namespace Core
                 }
             }
 
-            // En el Sprint 2 aquí entrará la validación de alcanzabilidad en el grafo (RF-16/RF-17)
-            // y en el Sprint 3 la coordinación/reserva con sedes remotas vía RabbitMQ (RF-11/RF-13).
-
             var itemsFinales = new ItemPedido[cantidadConsolidada];
             Array.Copy(itemsConsolidados, itemsFinales, cantidadConsolidada);
 
             string idPedido = GenerarIdPedido(sedeOrigen);
+            DateTime ahoraUtc = _reloj();
+
+            // Arreglo temporal para acumular sedes remotas a las que se les solicita reserva
+            var sedesRemotas = new string[itemsFinales.Length * 4];
+            int cantidadSedesRemotas = 0;
+
+            // Reservar lo posible en inventario local y solicitar a sedes remotas el faltante
+            for (int i = 0; i < itemsFinales.Length; i++)
+            {
+                ItemPedido lineaFinal = itemsFinales[i];
+                string codigoProd = lineaFinal.Producto.Codigo.Trim().ToUpperInvariant();
+                int requerida = lineaFinal.Cantidad;
+
+                int faltante = requerida;
+
+                if (_inventarioLocal.TryObtenerItem(codigoProd, out ItemInventarioSede? itemLocal) && itemLocal != null)
+                {
+                    int libreLocal = itemLocal.CantidadDisponible - itemLocal.CantidadReservada;
+                    int aReservarLocal = libreLocal > 0
+                        ? (libreLocal >= requerida ? requerida : libreLocal)
+                        : 0;
+
+                    if (aReservarLocal > 0 && itemLocal.Reservar(aReservarLocal))
+                    {
+                        faltante = requerida - aReservarLocal;
+                    }
+                }
+
+                if (faltante > 0)
+                {
+                    PublicarSolicitudesParaFaltante(
+                        idPedido: idPedido,
+                        sedeOrigen: sedeOrigen,
+                        destinoEntrega: destinoNormalizado,
+                        codigoProducto: codigoProd,
+                        cantidadFaltante: faltante,
+                        fechaUtc: ahoraUtc,
+                        sedesRemotas: sedesRemotas,
+                        cantidadSedesRemotas: ref cantidadSedesRemotas);
+                }
+            }
+
+            string[] sedesInvolucradas = ConstruirArregloSedesInvolucradas(
+                _codigoSede,
+                sedesRemotas,
+                cantidadSedesRemotas);
 
             var pedido = new Pedido(
                 id: idPedido,
                 codigoSedeOrigen: sedeOrigen,
-                destinoEntrega: solicitud.DestinoEntrega.Trim(),
+                destinoEntrega: destinoNormalizado,
                 items: itemsFinales,
-                sedesInvolucradas: new[] { _codigoSede },
-                fechaCreacion: _reloj());
+                sedesInvolucradas: sedesInvolucradas,
+                fechaCreacion: ahoraUtc);
 
             _pedidosPendientes.AgregarAlFinal(pedido);
             _historialPedidos.AgregarAlFinal(pedido);
@@ -327,6 +370,92 @@ namespace Core
             // RF-22: Registrar/consolidar el cierre del recorrido al finalizar las entregas
             estado.FinalizarRecorrido();
             return estado;
+        }
+        private void PublicarSolicitudesParaFaltante(
+            string idPedido,
+            string sedeOrigen,
+            string destinoEntrega,
+            string codigoProducto,
+            int cantidadFaltante,
+            DateTime fechaUtc,
+            string[] sedesRemotas,
+            ref int cantidadSedesRemotas)
+        {
+            if (_publicadorReservas == null || _catalogoGlobal == null)
+                return;
+
+            ResumenCatalogoGlobalDto[] catalogo = _catalogoGlobal.ObtenerCatalogoGlobal();
+            for (int i = 0; i < catalogo.Length; i++)
+            {
+                ResumenCatalogoGlobalDto entry = catalogo[i];
+                if (!string.Equals(entry.CodigoProducto, codigoProducto, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                DisponibilidadSedeDto[] sedes = entry.DisponibilidadPorSede;
+                for (int j = 0; j < sedes.Length && cantidadFaltante > 0; j++)
+                {
+                    DisponibilidadSedeDto disp = sedes[j];
+                    if (string.Equals(disp.CodigoSede, _codigoSede, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    int disponibleRemoto = disp.UnidadesDisponibles - disp.UnidadesReservadas;
+                    if (disponibleRemoto <= 0)
+                        continue;
+
+                    int aSolicitar = disponibleRemoto >= cantidadFaltante
+                        ? cantidadFaltante
+                        : disponibleRemoto;
+
+                    string idSolicitud = _generadorIdSolicitud != null
+                        ? _generadorIdSolicitud()
+                        : $"RES-{idPedido}-{codigoProducto}-{disp.CodigoSede}-{j + 1}";
+
+                    var dto = new SolicitudReservaRemotaDto(
+                        idSolicitudReserva: idSolicitud,
+                        idPedido: idPedido,
+                        codigoSedeSolicitante: sedeOrigen,
+                        codigoSedeDestino: disp.CodigoSede,
+                        codigoProducto: codigoProducto,
+                        cantidadSolicitada: aSolicitar,
+                        destinoEntrega: destinoEntrega,
+                        fechaSolicitudUtc: fechaUtc);
+
+                    _publicadorReservas.PublicarSolicitudReserva(dto);
+
+                    if (!ExisteTexto(sedesRemotas, cantidadSedesRemotas, disp.CodigoSede))
+                    {
+                        sedesRemotas[cantidadSedesRemotas] = disp.CodigoSede;
+                        cantidadSedesRemotas++;
+                    }
+
+                    cantidadFaltante -= aSolicitar;
+                }
+
+                break;
+            }
+        }
+        private static string[] ConstruirArregloSedesInvolucradas(
+            string sedeLocal,
+            string[] sedesRemotas,
+            int cantidadRemotas)
+        {
+            var resultado = new string[1 + cantidadRemotas];
+            resultado[0] = sedeLocal;
+            for (int i = 0; i < cantidadRemotas; i++)
+            {
+                resultado[i + 1] = sedesRemotas[i];
+            }
+            return resultado;
+        }
+
+        private static bool ExisteTexto(string[] arreglo, int cantidad, string valor)
+        {
+            for (int i = 0; i < cantidad; i++)
+            {
+                if (string.Equals(arreglo[i], valor, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
         }
     
     }

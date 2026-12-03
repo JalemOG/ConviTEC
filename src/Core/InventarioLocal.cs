@@ -6,6 +6,7 @@ namespace Core
     public class InventarioLocal
     {
         private readonly ArbolAvl<string, ItemInventarioSede> _arbolInventario;
+        private readonly Action<InventarioLocal>? _onInventarioModificado;
 
         public string CodigoSede { get; }
 
@@ -16,6 +17,8 @@ namespace Core
 
             CodigoSede = codigoSede.Trim();
             _arbolInventario = new ArbolAvl<string, ItemInventarioSede>();
+            Action<InventarioLocal>? onInventarioModificado = null;
+            _onInventarioModificado = onInventarioModificado;
         }
 
         public void EstablecerItem(ItemInventarioSede item)
@@ -25,6 +28,7 @@ namespace Core
 
             string codigoNormalizado = item.Producto.Codigo.Trim();
             _arbolInventario.Insertar(codigoNormalizado, item);
+            NotificarCambioInventario();
         }
 
         public ResumenInventarioLocal[] ObtenerListadoInventario()
@@ -90,6 +94,8 @@ namespace Core
 
             item.AgregarStock(cantidad);
 
+            NotificarCambioInventario();
+
             return ResultadoIncorporacionInventario.Correcto(
                 codigoProducto: item.Producto.Codigo,
                 unidadesIncorporadas: cantidad,
@@ -134,11 +140,19 @@ namespace Core
 
             item.ConfirmarReserva(cantidad);
 
+            NotificarCambioInventario();
+
             return ResultadoDescuentoInventario.Correcto(
                 item.Producto.Codigo,
                 cantidad,
                 item.CantidadDisponible,
                 item.CantidadReservada);
+
+        }
+
+        public void NotificarCambioInventario()
+        {
+            _onInventarioModificado?.Invoke(this);
         }
     }
 }
